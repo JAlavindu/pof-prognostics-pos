@@ -38,17 +38,17 @@
 -- DELETE the location_text column; do not store or publish it.
 -- =====================================================================
 
-USE tech_operation;               -- temporary tables are created here
+USE pofp_work;               -- temporary tables are created here
 
-SET @from_date := '2024-01-01';   -- change as needed (data starts 2019-12)
+SET @from_date := '2019-12-01';   -- change as needed (data starts 2019-12)
 SET @tz        := '+05:30';       -- hw_terminals.saved_at is stored in UTC
 SET @tolerance := 3;              -- days a field ticket may post-date receipt
 
 -- ---------------------------------------------------------------------
 -- 1. Jobs received at the hardware workshop (matches the "In" report)
 -- ---------------------------------------------------------------------
-DROP TEMPORARY TABLE IF EXISTS r_jobs;
-CREATE TEMPORARY TABLE r_jobs (
+DROP TABLE IF EXISTS r_jobs;
+CREATE TABLE r_jobs (
   jobcard_no  INT PRIMARY KEY,
   in_date     DATETIME,
   released    DATETIME,
@@ -76,8 +76,8 @@ WHERE h.saved_at >= @from_date;
 -- ---------------------------------------------------------------------
 -- 2. Every field event that ties a serial number / TID to a merchant
 -- ---------------------------------------------------------------------
-DROP TEMPORARY TABLE IF EXISTS r_events;
-CREATE TEMPORARY TABLE r_events (
+DROP TABLE IF EXISTS r_events;
+CREATE TABLE r_events (
   serialno  VARCHAR(30),
   tid       VARCHAR(12),
   ev_date   DATE,
@@ -122,15 +122,15 @@ WHERE TRIM(merchant) <> '';
 -- ---------------------------------------------------------------------
 -- 3. Coin-cell part IDs (hardwarelive.hw_parts)
 -- ---------------------------------------------------------------------
-DROP TEMPORARY TABLE IF EXISTS r_coin_parts;
-CREATE TEMPORARY TABLE r_coin_parts (Part_ID VARCHAR(15) PRIMARY KEY);
+DROP TABLE IF EXISTS r_coin_parts;
+CREATE TABLE r_coin_parts (Part_ID VARCHAR(15) PRIMARY KEY);
 INSERT INTO r_coin_parts
 SELECT CAST(Part_ID AS CHAR) FROM hardwarelive.hw_parts
 WHERE LOWER(part_name) LIKE '%coin batt%';
 
 -- Every coin-cell replacement since records began, by serial number
-DROP TEMPORARY TABLE IF EXISTS r_coin;
-CREATE TEMPORARY TABLE r_coin (
+DROP TABLE IF EXISTS r_coin;
+CREATE TABLE r_coin (
   serialno   VARCHAR(30),
   jobcard_no INT,
   coin_date  DATETIME,
@@ -144,8 +144,8 @@ JOIN hardwarelive.hw_terminals h ON h.jobcard_no = a.jobcard_no
 WHERE a.Saved_Date > '2000-01-01';
 
 -- Every repair job since records began, by serial number
-DROP TEMPORARY TABLE IF EXISTS r_repairs;
-CREATE TEMPORARY TABLE r_repairs (
+DROP TABLE IF EXISTS r_repairs;
+CREATE TABLE r_repairs (
   serialno   VARCHAR(30),
   jobcard_no INT,
   in_date    DATETIME,
