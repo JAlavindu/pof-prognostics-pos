@@ -1,0 +1,94 @@
+fault_name,flag
+Tamper Comes Again,tamper
+Key Erased,tamper
+Printing With Lines,printer
+Out of Paper,printer
+Printer Not working,printer
+Printer Damaged,printer
+Printer Wheels Or Motor Error,printer
+Paper Cup Damaged,printer
+Printing Blank,printer
+Papercup Wheel Error,printer
+Printer error,printer
+Not Printing,printer
+Printing Error,printer
+Keys not working,keypad
+Key Pad Damaged,keypad
+Keys pressing automatically,keypad
+After bootup Keys not word,keypad
+No Power,power
+Power on only green button,power
+Power Supply Port loose,power
+Auto Restarting,power
+Allert wrong Power Suppl,power
+Auto Power Off,power
+Stuck and After No Power,power
+Main Board Error - Power Adepter Port,power
+Reboot Alert,power
+Auto re-boots,power
+Battery Connector Damaged,li_battery
+Charging problem,li_battery
+No power - Battery empty,li_battery
+Rechargeable battery connecter damaged,li_battery
+Top Housing Damaged,housing_damage
+Bottom Housing Damaged,housing_damage
+Display Damaged,housing_damage
+USB Port Damaged,housing_damage
+Sim Port Dameged,housing_damage
+Paper Cup Holder Damaged in Bottom Case,housing_damage
+USB C type port damaged,housing_damage
+Sim 1 port damaged,housing_damage
+Sim 2 port damaged,housing_damage
+Display White,display
+Display black,display
+Display backlight error,display
+Display Error,display
+Lines in Display,display
+Dust In Display,display
+Touch not working,display
+Chip Read Error,card_reader
+Card read error,card_reader
+CTLS Not Working,card_reader
+MAGNETIC HEAD ASSY 520,card_reader
+Signal Issue,comms
+Modem Comm Error,comms
+No dial tone,comms
+No Sim Card,comms
+Port Fail - Restart,comms
+Main Board Error - Signal Cap,comms
+Modem Profile not set,comms
+Comm Error,comms
+Sim Pin Check Error,comms
+Sim tray Error,comms
+Bluetooth Connection Not Available,comms
+Port Open Fail,comms
+AT Command Fail,comms
+Network attach fail,comms
+Auto baud fail,comms
+No signal,comms
+Sim not detect,comms
+NO LINE,comms
+Software error - Settlement Issue,software
+Software error - Display Flicker,software
+Software error - Power fail recovery,software
+Software error - Pad Not Connected,software
+Download needed,software
+Stuck,software
+System Error,software
+Ram file error,software
+Port Not Set,software
+USB Download Error,software
+Script run fail,software
+Programme stucks,software
+Investigation,no_fault_found
+Call Customer,no_fault_found
+Checking Modem,no_fault_found
+USB port not working,other
+USB Port error,other
+USB C type port not working,other
+Buzzer Sound not working,other
+No Error Faulty in IO Board,other
+Top Housing Faded,other
+Speaker not working,other
+Memory card port not working,other
+Camera Flasher not working,other
