@@ -22,3 +22,4 @@ netCDF4>=1.6
 # development
 jupyter
 pytest
+python-dotenv
