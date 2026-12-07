@@ -1,0 +1,5 @@
+cell,brand,default,capacity_mAh,nominal_V,cutoff_V,curve_load_kohm,curve_current_uA,curve_temp_C,curve_file,self_discharge_pct_per_year,source
+CR2450,Panasonic,1,620,3.0,2.0,6.8,420,20,discharge_CR2450_panasonic.csv,1.0,CR2450_Datasheet_EN.pdf (Panasonic Feb 2026)
+CR2450,GP,0,540,3.0,,,,20,,1.0,GP_Lithium_Coin_Batteries_CR2450_Data_Sheet.pdf
+CR2032,Panasonic,1,225,3.0,2.0,15,190,20,discharge_CR2032_panasonic.csv,1.0,CR2032_Datasheet_EN.pdf (Panasonic Feb 2026)
+CR2430,Jauch,1,320,3.0,2.0,15,200,23,discharge_CR2430_jauch.csv,1.0,cr2430_jauch.pdf (Jauch 11/2022)
