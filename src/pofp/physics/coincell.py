@@ -98,6 +98,9 @@ def load_curve(path, cutoff_V=2.0) -> DischargeCurve:
     d = pd.read_csv(path).sort_values("hours")
     h = d["hours"].to_numpy(float)
     v = np.minimum.accumulate(d["volts"].to_numpy(float))  # voltage never rises in discharge: removes digitising wobble
+    if h[0] > 0:                     
+        h = np.insert(h, 0, 0.0)     
+        v = np.insert(v, 0, v[0])    
     below = np.flatnonzero(v <= cutoff_V)
     if below.size and below[0] > 0:
         i = below[0]
