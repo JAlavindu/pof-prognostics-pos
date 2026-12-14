@@ -25,7 +25,7 @@ def coin_failure(df: pd.DataFrame, definition: str = "C") -> pd.Series:
     return ev.astype(bool)
 
 
-def cell_lifetimes(df: pd.DataFrame, definition: str = "C", window_end=None) -> pd.DataFrame:
+def cell_lifetimes(df: pd.DataFrame, definition: str = "C", window_end=None, keep_cols=()) -> pd.DataFrame:
     """One row per coin cell: cell, model_family, duration_years, event.
 
     Only jobs with a known fitting date (cell_age_days) are used. A cell is a
@@ -53,7 +53,7 @@ def cell_lifetimes(df: pd.DataFrame, definition: str = "C", window_end=None) -> 
     cell_failed = jobs.groupby("cell")["event"].transform("any")
     keep = jobs[jobs["event"] | ~cell_failed]  # failing jobs of failed cells, all jobs of the others
     out = keep.sort_values(["cell", "order"]).groupby("cell").head(1)
-    out = out[["cell", "model_family", "duration_years", "event"]]
+    out = out[["cell", "model_family", "duration_years", "event", *keep_cols]]
     if window_end is not None:
         out = pd.concat([out, _open_cells(df, pd.Timestamp(window_end))])
     return out.reset_index(drop=True)
