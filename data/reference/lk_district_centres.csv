@@ -1,0 +1,26 @@
+district,province,lat,lon,annual_temp_C,job_share
+Colombo,Western,6.9271,79.8612,27.5,0.4366
+Gampaha,Western,7.0917,80.0,27.4,0.1464
+Kalutara,Western,6.5854,79.9607,26.9,0.0705
+Galle,Southern,6.0535,80.221,27.0,0.0493
+Kandy,Central,7.2906,80.6337,22.8,0.0363
+Kurunegala,North Western,7.4818,80.3609,26.8,0.0317
+Ratnapura,Sabaragamuwa,6.6828,80.3992,23.6,0.0303
+Matara,Southern,5.9549,80.555,26.8,0.0265
+Anuradhapura,North Central,8.3114,80.4037,27.1,0.0205
+Kegalle,Sabaragamuwa,7.2513,80.3464,26.6,0.0193
+Badulla,Uva,6.9934,81.055,23.1,0.0164
+Nuwara Eliya,Central,6.9497,80.7891,20.5,0.0157
+Hambantota,Southern,6.1241,81.1185,26.9,0.0141
+Puttalam,North Western,8.0362,79.8283,27.6,0.0139
+Jaffna,Northern,9.6615,80.0255,27.9,0.0111
+Ampara,Eastern,7.2975,81.682,27.9,0.0104
+Polonnaruwa,North Central,7.9403,81.0188,27.8,0.0101
+Matale,Central,7.4675,80.6234,25.6,0.0096
+Monaragala,Uva,6.8728,81.3507,25.7,0.0089
+Trincomalee,Eastern,8.5874,81.2152,27.9,0.0084
+Batticaloa,Eastern,7.731,81.6747,27.9,0.0073
+Vavuniya,Northern,8.7514,80.4971,27.6,0.0032
+Mullaitivu,Northern,9.2671,80.8142,27.7,0.0018
+Kilinochchi,Northern,9.3803,80.377,28.1,0.0012
+Mannar,Northern,8.981,79.9044,27.8,0.0007

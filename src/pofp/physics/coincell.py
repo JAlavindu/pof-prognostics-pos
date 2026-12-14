@@ -54,15 +54,18 @@ def charge(t_years, Q0_mAh, u, Ib_uA, ksd_per_year):
     """Charge left after t years at constant u and T: the solution of eq 2.
 
     Q(t) = Q0 e^(-kt) - (a/k)(1 - e^(-kt)), with a = u I_b;  Q(t) = Q0 - a t when k = 0.
-    expm1 keeps this accurate when k t is tiny. Never below 0.
+    expm1 keeps this accurate when k t is tiny. Never below 0. Every argument may be an
+    array (one value per cell), so a whole fleet can be stepped at once (sim/world.py).
     """
     t = np.asarray(t_years, dtype=float)
     a = drain_mAh_per_year(u, Ib_uA)
-    if ksd_per_year == 0:
+    k = np.asarray(ksd_per_year, dtype=float)
+    if not np.any(k):
         q = Q0_mAh - a * t
     else:
-        k = ksd_per_year
-        q = Q0_mAh * np.exp(-k * t) + a * np.expm1(-k * t) / k
+        k_safe = np.where(k == 0, 1.0, k)   # avoids 0/0; those cells take the k = 0 branch
+        q = np.where(k == 0, Q0_mAh - a * t,
+                     Q0_mAh * np.exp(-k_safe * t) + a * np.expm1(-k_safe * t) / k_safe)
     return np.maximum(q, 0.0)
 
 

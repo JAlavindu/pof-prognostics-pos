@@ -25,13 +25,19 @@ def coin_failure(df: pd.DataFrame, definition: str = "C") -> pd.Series:
     return ev.astype(bool)
 
 
-def cell_lifetimes(df: pd.DataFrame, definition: str = "C") -> pd.DataFrame:
+def cell_lifetimes(df: pd.DataFrame, definition: str = "C", window_end=None) -> pd.DataFrame:
     """One row per coin cell: cell, model_family, duration_years, event.
 
     Only jobs with a known fitting date (cell_age_days) are used. A cell is a
     terminal plus its fitting date. A cell that failed is recorded at its first
     failing job; a cell that never failed is recorded, censored, at its last job.
     Definition B uses only jobs with a voltage reading.
+
+    window_end (a date, e.g. the end of the records): also keep cells fitted at a
+    terminal's last job, which have no later job and so no row above; they are
+    censored at window_end. Without them long-lived cells drop out and the fit is
+    biased towards failure (synthetic fleet, docs/decisions.md 2026-12-14). Censoring
+    at window_end assumes records are complete up to that date.
     """
     jobs = df[df["cell_age_days"].notna()]
     if definition == "B":
@@ -47,4 +53,19 @@ def cell_lifetimes(df: pd.DataFrame, definition: str = "C") -> pd.DataFrame:
     cell_failed = jobs.groupby("cell")["event"].transform("any")
     keep = jobs[jobs["event"] | ~cell_failed]  # failing jobs of failed cells, all jobs of the others
     out = keep.sort_values(["cell", "order"]).groupby("cell").head(1)
-    return out[["cell", "model_family", "duration_years", "event"]].reset_index(drop=True)
+    out = out[["cell", "model_family", "duration_years", "event"]]
+    if window_end is not None:
+        out = pd.concat([out, _open_cells(df, pd.Timestamp(window_end))])
+    return out.reset_index(drop=True)
+
+
+def _open_cells(df: pd.DataFrame, window_end: pd.Timestamp) -> pd.DataFrame:
+    """Cells fitted at each terminal's last job: censored at window_end."""
+    last = df.sort_values("in_date").groupby("serial_hash").tail(1)
+    last = last[last["coin_cell_replaced"].fillna(False).astype(bool) & (last["in_date"] <= window_end)]
+    return pd.DataFrame({
+        "cell": last["serial_hash"] + "|" + last["in_date"].astype(str),
+        "model_family": last["model_family"],
+        "duration_years": (window_end - last["in_date"]).dt.days / 365.25,
+        "event": False,
+    })
