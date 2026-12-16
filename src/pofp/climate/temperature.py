@@ -52,12 +52,25 @@ def _nearest_points(lat_grid, lon_grid, centres, land=None):
         ilon.append(j)
     return np.array(ilat), np.array(ilon)
 
+def relative_humidity(T_C, Td_C):
+    """Relative humidity (%) from air temperature and dew point in °C.
 
-def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True) -> pd.DataFrame:
-    """Daily mean 2 m temperature (K): index local date, one column per district.
+    Magnus formula (Alduchov & Eskridge 1996): RH = 100 * e_s(Td) / e_s(T),
+    where e_s is the saturation vapour pressure. Td = T means saturated air (100 %).
+    """
+    a, b = 17.625, 243.04
+    return 100 * np.exp(a * Td_C / (b + Td_C) - a * T_C / (b + T_C))
 
+
+
+def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True, variable="t2m") -> pd.DataFrame:
+    """Daily means per district: index local date, one column per district.
+
+    variable="t2m": 2 m temperature (K).  variable="rh": relative humidity (%), computed
+    for every hour from t2m and the dew point d2m, then averaged (RH swings day to night,
+    so averaging temperatures first would be wrong).
     Reads every data/climate/era5_lk_<year>.nc. With cache=True the result is saved as
-    data/climate/era5_daily_districts.parquet and rebuilt when a new year file appears.
+    data/climate/era5_daily_districts[_rh].parquet and rebuilt when a newer file appears.
     """
     import xarray as xr
 
@@ -66,12 +79,14 @@ def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True) -> pd.DataFram
     files = sorted(f for f in climate_dir.glob("era5_lk_*.nc") if f.stem[-4:].isdigit())
     if not files:
         raise FileNotFoundError(f"no era5_lk_<year>.nc files in {climate_dir}")
-    cache_file = climate_dir / "era5_daily_districts.parquet"
-    if cache and cache_file.exists() and cache_file.stat().st_mtime > max(f.stat().st_mtime for f in files):
-        return pd.read_parquet(cache_file)
 
-    land = None
     lsm_file = climate_dir / "era5_lk_lsm.nc"
+    suffix = "" if variable == "t2m" else f"_{variable}"
+    cache_file = climate_dir / f"era5_daily_districts{suffix}.parquet"
+    newest = max(f.stat().st_mtime for f in files + [lsm_file] if f.exists())
+    if cache and cache_file.exists() and cache_file.stat().st_mtime > newest:
+        return pd.read_parquet(cache_file)
+    land = None
     if lsm_file.exists():
         with xr.open_dataset(lsm_file) as m:
             land = m["lsm"].squeeze().to_numpy() > 0.5
@@ -81,8 +96,12 @@ def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True) -> pd.DataFram
     parts = []
     for f in files:
         with xr.open_dataset(f) as ds:
-            t = ds["t2m"].isel(latitude=xr.DataArray(ilat, dims="district"),
-                               longitude=xr.DataArray(ilon, dims="district")).to_numpy()
+            pick = dict(latitude=xr.DataArray(ilat, dims="district"),
+                        longitude=xr.DataArray(ilon, dims="district"))
+            t = ds["t2m"].isel(**pick).to_numpy()
+            if variable == "rh":
+                td = ds["d2m"].isel(**pick).to_numpy()
+                t = relative_humidity(t - KELVIN, td - KELVIN)
             times = pd.DatetimeIndex(ds["valid_time"].to_numpy()) + LOCAL_OFFSET
         parts.append(pd.DataFrame(t, index=times, columns=centres["district"]))
     hourly = pd.concat(parts).sort_index()
