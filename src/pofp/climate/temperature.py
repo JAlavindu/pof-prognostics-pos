@@ -63,7 +63,7 @@ def relative_humidity(T_C, Td_C):
 
 
 
-def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True, variable="t2m") -> pd.DataFrame:
+def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True, variable="t2m", stat="mean") -> pd.DataFrame:
     """Daily means per district: index local date, one column per district.
 
     variable="t2m": 2 m temperature (K).  variable="rh": relative humidity (%), computed
@@ -81,7 +81,7 @@ def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True, variable="t2m"
         raise FileNotFoundError(f"no era5_lk_<year>.nc files in {climate_dir}")
 
     lsm_file = climate_dir / "era5_lk_lsm.nc"
-    suffix = "" if variable == "t2m" else f"_{variable}"
+    suffix = ("" if variable == "t2m" else f"_{variable}") + ("" if stat == "mean" else f"_{stat}")
     cache_file = climate_dir / f"era5_daily_districts{suffix}.parquet"
     newest = max(f.stat().st_mtime for f in files + [lsm_file] if f.exists())
     if cache and cache_file.exists() and cache_file.stat().st_mtime > newest:
@@ -106,7 +106,7 @@ def era5_daily(climate_dir=CLIMATE_DIR, centres=None, cache=True, variable="t2m"
         parts.append(pd.DataFrame(t, index=times, columns=centres["district"]))
     hourly = pd.concat(parts).sort_index()
     by_day = hourly.resample("1D")
-    daily = by_day.mean()[by_day.count().min(axis=1) >= 20]   # drops days cut by the UTC shift
+    daily = by_day.agg(stat)[by_day.count().min(axis=1) >= 20]
     if cache:
         daily.to_parquet(cache_file)
     return daily
