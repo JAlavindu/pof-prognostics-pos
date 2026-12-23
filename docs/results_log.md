@@ -45,7 +45,8 @@ section · caveats. Add it as soon as a result is in; tidy it later.
 | Climate / temperature | Done | No temperature effect detectable in the field data |
 | Humidity, solder, Li-ion, shocks | Done (light versions) | District rankings stable across published parameter sets; **not visible in Epic's fault mix** (§9.6) |
 | Bench experiment | January 2027 | Hardware received 19 Dec |
-| Prediction model, rules, planner, factorial | Not started | Gate 2 on 18–24 Jan |
+| Prediction model | Steps 1–2 of 6 done (snapshots, scoring rules) | NLL to beat on Epic's data: 0.26–0.32 (§9c); Gate 2 on 18–24 Jan |
+| Rules, planner, factorial | Not started | |
 
 ---
 
@@ -400,6 +401,54 @@ features unchanged.
 
 ---
 
+## 9c. Scoring rules and the numbers to beat (prognostics step 2)
+
+Source: `src/pofp/prognostics/metrics.py`, `notebooks/05_prognostics.ipynb`.
+Thesis: *Methods: evaluation of predictions*.
+
+**Four scores, fixed before any model was built:** C-index (order), ECE (honesty of the
+probabilities), NLL (both), coverage of 90 % ranges for failure counts. Other jobs censor the
+coin cell, which assumes the faults are independent of each other (eq 13).
+
+**Why one score is not enough** (4,500 made-up terminals, true risks known, 256 failures):
+
+| Model | C-index | NLL | ECE | ECE p | Coverage |
+|---|---|---|---|---|---|
+| The truth | 0.725 | **0.334** | 0.007 | 0.73 | 0.96 |
+| Same risk for all | 0.500 | 0.354 | 0.004 | 0.36 | 1.00 |
+| All risks doubled | 0.725 | 0.353 | 0.058 | 0.003 | 0.32 |
+| Overconfident | 0.725 | 0.389 | 0.062 | 0.003 | 0.64 |
+
+- The C-index can't see wrong probabilities; ECE can't see a model that tells no terminals apart.
+  Only NLL puts the truth first, so H1 is tested with NLL.
+- Even the true model reaches only 0.725 on the C-index here, because failures are partly luck.
+- **A perfect model has ECE above 0** when failures are rare. The ECE is therefore compared with
+  the ECE a perfect model would get by chance (`ece_test`). In 400 simulated runs of 4,500 rows a
+  perfect model was wrongly flagged 4 % of the time, and its 90 % ranges covered 94 % (counts are
+  whole numbers, so slightly above 90 %).
+
+**Reference on Epic's data** (every terminal gets the training average, 5.0 % risk in a year):
+
+| Cut-off | Test rows | Coin failures | NLL to beat |
+|---|---|---|---|
+| 2021-01-01 | 1,170 | 59 | 0.317 |
+| 2021-07-01 | 1,563 | 73 | 0.296 |
+| 2022-01-01 | 1,808 | 71 | 0.261 |
+
+- **Knowing only the terminal model does not help:** C-index 0.43–0.45, NLL difference +0.002
+  (95 % CI −0.001 to +0.007). The signal has to come from each terminal's own history.
+- **Dates are scored separately:** the one-year windows overlap, and 39 % of the terminals with a
+  coin failure have one under more than one cut-off date.
+- Caveat: about 70 failures per date is few, so scores on Epic's data are noisy.
+
+**Gate 2 pass rules: PROPOSED, to be confirmed with Prof. Pitigala before any model is built.**
+Decided on the fake fleet (≥ 4,500 test rows), reported on Epic's data:
+1. NLL beats the reference, with the whole 95 % interval below 0.
+2. ECE test p ≥ 0.05, or ECE ≤ 0.01.
+3. Coverage ≥ 80 %.
+
+---
+
 ## 10. Bench experiment
 
 Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
@@ -460,5 +509,6 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 | Results: coin-cell life | §4, §5, §6 |
 | Results: climate and mechanisms | §8, §9 |
 | Evaluation design (fake fleet) | §7 |
+| Evaluation of predictions | §9b, §9c |
 | Prediction model, rules, planner, factorial | *(to come: Jan–Apr 2027)* |
 | Limitations | §12 |
