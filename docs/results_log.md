@@ -372,6 +372,34 @@ VX675: only 4, too few).
 
 ---
 
+## 9b. Prediction snapshots (prognostics step 1, 23 Dec 2026)
+
+Source: `src/pofp/prognostics/snapshots.py`, `notebooks/05_prognostics.ipynb`. Thesis: *Methods: prediction task*.
+
+**Task definition:** at a cut-off date t0, for every terminal repaired before t0 and out of the
+workshop: features from jobs before t0 only; label = first job in the next 365 days
+(coin failure / other job / none). Leakage test: scrambling every job after t0 leaves the
+features unchanged.
+
+**Epic's data, cut-offs 2021-01-01, 2021-07-01 and 2022-01-01, records trusted to 2023-01-01:**
+22,669 snapshot rows, 9,608 terminals (VX520, VX675, X990).
+
+| Model | Next job is a coin failure (within a year) | Next job is something else | No job |
+|---|---|---|---|
+| VX520 | 4.3–4.8 % | 15–18 % | 78–81 % |
+| VX675 | 4.0–6.8 % | 7–19 % | 74–89 % |
+| X990 | 0–5 % (23–96 rows only) | 0–16 % | 79–100 % |
+
+- **Pattern: coin failure is a rare event**, about 1 terminal in 20 per year. A model that says
+  "nobody fails" is 95 % accurate, so **accuracy is useless here**. Use ranking (C-index) and
+  calibration instead (step 2).
+- **Features are often missing:** district 43 %, cell age 50 %, install age 63 %, storage 85 %,
+  earlier failed-cell age 95 %. Missing is informative (for example, no known cell age means no
+  replacement on record), so the models must handle missing values, not drop the rows.
+- Too few X990 rows before 2022 to evaluate X990 on its own with real data.
+
+---
+
 ## 10. Bench experiment
 
 Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
