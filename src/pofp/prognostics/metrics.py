@@ -90,6 +90,36 @@ def nll_rows(S, time, event) -> np.ndarray:
     return np.where(event, -np.log(np.maximum(p_interval, EPS)), cum_hazard(S, time))
 
 
+def brier(S, time, event) -> np.ndarray:
+    """Brier score at each day GRID[1:]: mean (predicted survival - what happened)^2.
+
+    Rows censored before that day have no known outcome. The others stand in for them:
+    each is weighted by 1 / P(still being watched), from the Kaplan-Meier curve of the
+    censoring. Days after the last observation give nan.
+    """
+    S, time, event = np.asarray(S, float), np.asarray(time, float), np.asarray(event, bool)
+    days, out = GRID[1:], np.full(len(GRID) - 1, np.nan)
+    watched = lambda d: km_curve(time, ~event, np.asarray(d, float) - 0.5)   # just before day d
+    w_failed = 1 / np.maximum(watched(np.maximum(time, 1)), EPS)
+    for j, d in enumerate(days):
+        if d > time.max():
+            break
+        failed, alive = event & (time <= d), time >= d
+        alive &= ~failed
+        s = S[:, j + 1]
+        out[j] = (w_failed[failed] * s[failed] ** 2).sum() + ((1 - s[alive]) ** 2).sum() / watched([d])[0]
+    return out / len(time)
+
+
+def integrated_brier(S, time, event) -> float:
+    """Brier score averaged over the year. 0 = perfect. With 5 % failures even the
+    reference is small, so compare models with each other, not with 0."""
+    b = brier(S, time, event)
+    ok = np.isfinite(b)
+    d, b = np.append(0.0, GRID[1:][ok]), np.append(0.0, b[ok])
+    return float(np.trapezoid(b, d) / d[-1])
+
+
 def reliability(S, time, event, n_bins=10) -> pd.DataFrame:
     """Predicted against observed one-year risk in bins of similar predicted risk.
     Observed = 1 - Kaplan-Meier, so terminals censored early are handled correctly."""
@@ -184,6 +214,7 @@ def scorecard(S, snaps: pd.DataFrame) -> pd.DataFrame:
         out[pd.Timestamp(t0).date()] = {
             "rows": len(pos), "failures": int(event.sum()),
             "C-index": c_index(s, time, event), "NLL": nll_rows(s, time, event).mean(),
+            "IBS": integrated_brier(s, time, event),
             "ECE": cal["ece"], "ECE noise": cal["noise"], "ECE p": cal["p"],
             "coverage": count_coverage(S[..., pos, :], time, event)[0]}
     return pd.DataFrame(out).T.rename_axis("cut-off")

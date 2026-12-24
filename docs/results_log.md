@@ -36,16 +36,16 @@ section · caveats. Add it as soon as a result is in; tidy it later.
 
 ## 1. Status at a glance
 
-| Stage | Status (23 Dec 2026) | Main result |
+| Stage | Status (25 Dec 2026) | Main result |
 |---|---|---|
 | Data pipeline | Done | 31,523 jobs, 21,178 terminals, district for 73 % of climate-usable jobs |
 | Exploration | Done | Coin cell is the main "battery" failure; voltage plateau 3.05 V |
 | Coin-cell physics + fit | Done (bench pending) | Field drain u·I_b ≈ 10 µA (VX520), 6.7 µA (VX675) |
-| Fake fleet | Done | Recovers true drain within 10 %; calibrated to Epic's KM curves |
+| Fake fleet | Built; **needs recalibration** (§9d) | Recovers true drain within 10 %; matches Epic's KM curves, but not the yearly failure risk or the meaning of a low voltage |
 | Climate / temperature | Done | No temperature effect detectable in the field data |
 | Humidity, solder, Li-ion, shocks | Done (light versions) | District rankings stable across published parameter sets; **not visible in Epic's fault mix** (§9.6) |
 | Bench experiment | January 2027 | Hardware received 19 Dec |
-| Prediction model | Steps 1–2 of 6 done (snapshots, scoring rules) | NLL to beat on Epic's data: 0.26–0.32 (§9c); Gate 2 on 18–24 Jan |
+| Prediction model | Steps 1–3 of 6 done (snapshots, scoring rules, data-only baselines) | Cox and forest beat the reference slightly on Epic's data (§9d); Gate 2 on 18–24 Jan |
 | Rules, planner, factorial | Not started | |
 
 ---
@@ -232,6 +232,8 @@ format, so the same code runs on both.
   40 % leaky X990 cells; merchant spread σ_u = 0.6; storage at u = 1; I0 = 10 µA placeholder.
 - **Known mismatches** (kept as limitations): jobs per terminal 1.8 fake vs 1.46 real;
   X990 storage and exact-age share.
+- **Found 25 Dec, to be fixed:** yearly coin-failure risk too high, and a low Bat_V predicts failure far
+  more strongly than in Epic's records (§9d).
 - **Pattern:** fitted lognormal σ and drain depend on the thin tail beyond 5 y, so the
   calibration targets are the **curves**, not the fitted parameters.
 
@@ -441,11 +443,72 @@ coin cell, which assumes the faults are independent of each other (eq 13).
   coin failure have one under more than one cut-off date.
 - Caveat: about 70 failures per date is few, so scores on Epic's data are noisy.
 
-**Gate 2 pass rules: PROPOSED, to be confirmed with Prof. Pitigala before any model is built.**
+**Gate 2 pass rules: PROPOSED, to be confirmed with Prof. Pitigala.** (Written before any model was
+built; not yet confirmed when the baselines of §9d were scored. Open: must a model pass at every
+cut-off date, or on average?)
 Decided on the fake fleet (≥ 4,500 test rows), reported on Epic's data:
 1. NLL beats the reference, with the whole 95 % interval below 0.
 2. ECE test p ≥ 0.05, or ECE ≤ 0.01.
 3. Coverage ≥ 80 %.
+
+---
+
+## 9d. Data-only baselines (prognostics step 3, 25 Dec 2026)
+
+Source: `src/pofp/prognostics/baselines.py`, `notebooks/05_prognostics.ipynb`.
+Thesis: *Results: prediction models* (the opponents in H1).
+
+**Models:** Cox proportional hazards (ridge penalty 0.01) and a random survival forest (300 trees,
+at least 100 rows per leaf). Both get the same 18 snapshot features and no physics. Missing values
+are filled with the training median plus a "missing" flag. Settings were checked by 5-fold
+cross-validation on training terminals only; the test rows were not used to choose them.
+The integrated Brier score (IBS) was added to the scorecard (PROJECT_PLAN.md §10).
+
+**NLL difference (95 % CI; below 0 = the first model is better):**
+
+| Comparison | Epic (4,541 test rows, 203 failures) | Fake fleet (4,836 test rows, 349 failures) |
+|---|---|---|
+| Cox − reference | −0.0039 (−0.0075 to −0.0002) | −0.0069 (−0.0118 to −0.0019) |
+| Forest − reference | −0.0048 (−0.0086 to −0.0010) | −0.0166 (−0.0227 to −0.0106) |
+| Forest − Cox | −0.0010 (−0.0036 to +0.0015) | −0.0097 (−0.0145 to −0.0054) |
+
+**Scores per cut-off date (2021-01-01 / 2021-07-01 / 2022-01-01):**
+
+| Data, model | C-index | NLL | ECE p | Coverage |
+|---|---|---|---|---|
+| Epic, Cox | 0.60 / 0.63 / 0.63 | 0.314 / 0.291 / 0.257 | 0.25 / 0.55 / 0.41 | 1.00 / 1.00 / 1.00 |
+| Epic, forest | 0.61 / 0.63 / 0.66 | 0.312 / 0.291 / 0.256 | 0.45 / 0.88 / 0.97 | 0.83 / 1.00 / 1.00 |
+| Fake, Cox | 0.59 / 0.63 / 0.63 | 0.468 / 0.408 / 0.408 | 0.56 / 0.26 / 0.20 | 0.83 / 1.00 / 0.90 |
+| Fake, forest | 0.59 / 0.65 / 0.68 | 0.458 / 0.400 / 0.396 | **0.02** / 0.43 / **0.007** | 1.00 / 0.75 / 0.70 |
+
+- **The records hold a real but weak signal.** Both models beat the reference on Epic's data; the
+  10 % of terminals the forest ranks riskiest hold 18 % of the failures (random: 10 %).
+- **Cox and forest can't be separated on Epic's data.** On the fake fleet the forest is clearly
+  better, also in three further worlds with other seeds. It is the main opponent for the hybrid.
+- **The forest is miscalibrated on the fake fleet** at two of three dates, so it fails proposed
+  Gate 2 rules 2 and 3 there. Recalibration (step 5) must be given to every model alike.
+- No single feature dominates on Epic's data (shuffling any one costs at most 0.0012 NLL). Time
+  known, last voltage and last replacement matter most.
+- **Cell age barely matters on Epic's data** (hazard ratio 0.95 per sd; one-year VX520 risk
+  5.0–5.5 % at every known age up to 3 years).
+
+**Mismatch: a low voltage reading does not predict failure in Epic's records.** VX520 whose cell was
+NOT replaced at the last job (training rows; a terminal can count under several dates):
+
+| Last Bat_V | Epic: rows, failures, one-year risk | Fake fleet: rows, failures, one-year risk |
+|---|---|---|
+| 2.00–2.95 V | 275, 14, **5.8 %** | 763, 267, **38.3 %** |
+| 2.95–3.05 V | 4,903, 271, 6.1 % | 4,431, 251, 6.5 % |
+| 3.05–3.15 V | 3,257, 170, 5.8 % | 2,729, 138, 5.8 % |
+
+- These terminals still come back for other jobs at the normal rate, so silent retirement doesn't
+  explain it. Possible reasons, none confirmed: swaps that were not recorded; Bat_V is not a clean
+  reading of the old cell; the lockout physics (V_th, knee) is too strict.
+- **The fake fleet also fails too often:** one-year coin-failure risk in the training rows 8.9 %
+  against 5.0 % (VX520 7.8 vs 5.1 %, VX675 11.2 vs 4.3 %, X990 20.8 vs 3.1 %, the last from only 139
+  Epic rows). Its calibration (§7) matched lifetime curves and job shares, not this yearly risk.
+- **Consequence:** as it stands, the fake fleet would flatter any model that uses voltage, including
+  the physics hybrid. Settle this before step 4 and before any H1 or Gate 2 decision.
 
 ---
 
@@ -473,6 +536,7 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 **For Epic:**
 - Are 2023+ records complete, or are VX520s being phased out? (§2, §6)
 - How is Bat_V measured: before or after the swap, with or without load, which meter? (§3.2)
+- Are coin-cell swaps ever done without being recorded, for example when a low voltage is read? (§9d)
 - Causes of the X990 early failures (§4); coin-cell brand fitted (620 vs 540 mAh CR2450).
 - Fleet size per model; costs, technician bases, visits per day (planner).
 
@@ -493,7 +557,7 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 7. Temperature range across the fleet is narrow (IQR < 1 °C), so field data can't estimate E_b.
 8. Humidity: RH_crit and g_cl assumed. Solder: field cycle assumed one per day from the outdoor swing; relative rankings only. Li-ion: LFP numbers, cycle term off.
 9. No spill category in Epic's fault list; the power flag mixes surges and adapter faults.
-10. Fake fleet: one consistent explanation of Epic's records, not a unique one; known mismatches (§7).
+10. Fake fleet: one consistent explanation of Epic's records, not a unique one; known mismatches (§7, §9d).
 11. Climate mechanisms can't be validated on field data: little climate contrast, job shares instead of rates, fault names that don't map to mechanisms (§9.6). They rest on published laboratory data.
 
 ---
@@ -510,5 +574,6 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 | Results: climate and mechanisms | §8, §9 |
 | Evaluation design (fake fleet) | §7 |
 | Evaluation of predictions | §9b, §9c |
-| Prediction model, rules, planner, factorial | *(to come: Jan–Apr 2027)* |
+| Results: data-only baselines | §9d |
+| Hybrid model, rules, planner, factorial | *(to come: Jan–Apr 2027)* |
 | Limitations | §12 |

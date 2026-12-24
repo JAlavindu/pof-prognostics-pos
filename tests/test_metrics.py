@@ -109,3 +109,19 @@ def test_scorecard_has_one_line_per_date_and_rejects_bad_curves():
     assert me.scorecard(ensemble, s)["rows"].sum() == 1000
     with pytest.raises(ValueError, match="never rise"):
         me.scorecard(CURVES(rate)[:, [0, 2, 1, *range(3, len(me.GRID))]], s)
+
+
+def test_brier_matches_scikit_survival():
+    from sksurv.metrics import brier_score
+    from sksurv.util import Surv
+    rate, t, e = world()
+    t = np.ceil(t)
+    y, S = Surv.from_arrays(e, t), CURVES(rate)
+    _, expected = brier_score(y, y, S[:, 1:-1], me.GRID[1:-1])     # it can't score the last day
+    assert me.brier(S, t, e)[:-1] == pytest.approx(expected, rel=0.005)
+
+
+def test_integrated_brier_prefers_the_truth():
+    rate, t, e = world()
+    same = CURVES(np.full(len(rate), rate.mean()))
+    assert me.integrated_brier(CURVES(rate), t, e) < me.integrated_brier(same, t, e)
