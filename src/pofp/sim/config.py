@@ -34,6 +34,9 @@ class ModelTruth:
     refuse_other: float = 0.0       # ... and at any other job (refused = leaves the fleet)
     refuse_worn_extra: float = 0.0  # a low cell makes a quote fail more often:
                                     # p = 1 - (1 - p) * (1 - extra)
+    # repeat offenders (results log 9g, 9h): terminals differ for good, and some repairs don't hold
+    tamper_unequal: float = 0.0     # variance of the random-tamper rate between terminals (mean 1)
+    uncured_share: float = 0.0      # repaired random tampers whose cause is still there ...
     lockout_tamper_share: float = 1.0   # a dead cell is logged as tamper, otherwise as "power"
 
     @property
@@ -44,15 +47,18 @@ class ModelTruth:
 
 # Calibrated 2026-12-14, and again 2026-12-25 after refused quotes and voltage-based swaps were
 # added (docs/results_log.md 9f): the same measures on fake and real records, side by side in
-# notebooks/03_fake_fleet.ipynb. I0 = 10 µA is the coincell.py placeholder until the bench.
+# notebooks/03_fake_fleet.ipynb. Repeat offenders were added the same day (9h); X990 has too few
+# repeated tampers to show any. I0 = 10 µA is the coincell.py placeholder until the bench.
 DEFAULT_MODELS = {
     "VX520": ModelTruth(share=0.78, cell="CR2450", first_install="2012-01-01", I0_uA=10.0,
-                        field_drain_uA=7.0, random_tamper_per_year=0.10, defect_share=0.04,
+                        field_drain_uA=7.0, random_tamper_per_year=0.11, defect_share=0.04,
+                        tamper_unequal=1.5, uncured_share=0.12,
                         tamper_swap_share=0.35, swap_share=0.09, other_fault_per_year=0.28,
                         refuse_tamper=0.40, refuse_other=0.16, refuse_worn_extra=0.42,
                         lockout_tamper_share=0.45),
     "VX675": ModelTruth(share=0.10, cell="CR2032", first_install="2014-01-01", I0_uA=10.0,
-                        field_drain_uA=2.9, random_tamper_per_year=0.05, defect_share=0.02,
+                        field_drain_uA=2.9, random_tamper_per_year=0.06, defect_share=0.02,
+                        tamper_unequal=0.5, uncured_share=0.04,
                         tamper_swap_share=0.50, swap_share=0.30, other_fault_per_year=0.20,
                         refuse_tamper=0.40, refuse_other=0.18, refuse_worn_extra=0.42,
                         lockout_tamper_share=0.68),
@@ -131,6 +137,7 @@ class WorldConfig:
     swap_low_V: float = 2.90             # falling to the model's normal share at swap_ok_V
     swap_ok_V: float = 3.0
     worn_V: float = 2.95                 # "low" for the client's decision
+    uncured_per_year: float = 4.0        # ... it then tampers again at this rate (mean 3 months)
 
     # measurement and record-keeping (hidden effect e)
     meas_noise_V: float = 0.05           # Epic's kept cells spread 0.05 V around 3.05 V

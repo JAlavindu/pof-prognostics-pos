@@ -6,8 +6,10 @@ Every week, for every installed terminal:
   2. coin-cell lockout when Q falls to the lockout charge (V < V_th, eq 4) -> tamper job;
      a lockout while the terminal sits in the store is found when it is next deployed;
   3. random tamper (shocks; the background hazard of eq 13), other faults and retirement,
-     each a constant weekly hazard. The client may refuse the repair quote: the terminal
-     leaves the fleet unrepaired. Repaired terminals with a low cell usually get a new one;
+     each a constant weekly hazard. Some terminals tamper more than others for good, and some
+     tamper repairs don't hold: the terminal soon tampers again (repeat offenders). The
+     client may refuse the repair quote: the terminal leaves the fleet unrepaired. Repaired
+     terminals with a low cell usually get a new one;
   4. planned visits chosen by a policy (service year only): the coin cell is replaced.
 After a repair the terminal goes to the store (unpowered: u = 1) for a lognormal time, then
 to a new merchant (new district, new u). Jobs are logged with hidden columns (true_*);
@@ -41,7 +43,7 @@ NaT = np.datetime64("NaT", "ns")
 # uniform and normal random numbers drawn for every terminal every week (fixed block)
 U_ROWS = ["tamper", "fault", "fault_type", "retire", "lag", "swap", "to_store", "brand", "defect",
           "night", "district", "v_recorded", "typo", "typo_value", "install_recorded",
-          "coverage", "quick", "quick_len", "v_after", "refuse", "as_tamper"]
+          "coverage", "quick", "quick_len", "v_after", "refuse", "as_tamper", "uncured"]
 Z_ROWS = ["store_len", "u", "lat", "lon", "meas"]
 
 
@@ -68,7 +70,8 @@ class World:
         self.I0 = f["true_I0_uA"].to_numpy()
         self.soc_lock = f["true_soc_lockout"].to_numpy()
         rate = lambda attr: np.array([getattr(cfg.model(m), attr) for m in self.fam])
-        self.p_tamper = 1 - np.exp(-rate("random_tamper_per_year") * DT)
+        self.tamper_rate = rate("random_tamper_per_year") * f["true_tamper_mult"].to_numpy()
+        self.uncured_share = rate("uncured_share")
         fault_rate = np.array([cfg.other_fault_per_year if cfg.model(m).other_fault_per_year is None
                                else cfg.model(m).other_fault_per_year for m in self.fam])
         self.p_fault = 1 - np.exp(-fault_rate * DT)
@@ -89,6 +92,7 @@ class World:
         self.in_store = np.zeros(n, bool)
         self.store_from = np.zeros(n, int)
         self.store_until = np.zeros(n, int)
+        self.uncured = np.zeros(n, bool)                 # last tamper repair did not hold
         self.pending = np.zeros(n, bool)                 # locked out while in the store
         self.district = f["district_idx"].to_numpy().copy()
         self.lat = f["lat"].to_numpy().copy()
@@ -144,7 +148,8 @@ class World:
 
         # 4. events at merchants
         coin = field & depleted
-        tamper = field & ~coin & (U["tamper"] < self.p_tamper)
+        p_tamper = 1 - np.exp(-(self.tamper_rate + self.uncured * cfg.uncured_per_year) * DT)
+        tamper = field & ~coin & (U["tamper"] < p_tamper)
         fault = field & ~coin & ~tamper & (U["fault"] < self.p_fault)
         busy = coin | tamper | fault
         visit = field & ~busy & (visits if visits is not None else False)
@@ -294,6 +299,8 @@ class World:
         self.n_jobs[rec_idx] += 1
         self.first_seen[rec_idx] = first_seen[recorded]
         self.pending[idx] = False
+        if kind == "tamper":                      # did this repair remove the cause?
+            self.uncured[idx] = U["uncured"][idx] < self.uncured_share[idx]
         rep = np.zeros(self.n, bool)
         rep[idx[replaced]] = True
         if rep.any():

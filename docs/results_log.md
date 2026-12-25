@@ -41,7 +41,7 @@ section · caveats. Add it as soon as a result is in; tidy it later.
 | Data pipeline | Done | 31,523 jobs, 21,178 terminals, district for 73 % of climate-usable jobs |
 | Exploration | Done | Coin cell is the main "battery" failure; voltage plateau 3.05 V |
 | Coin-cell physics + fit | Done (bench pending) | Field drain u·I_b ≈ 10 µA (VX520), 6.7 µA (VX675) |
-| Fake fleet | Done, recalibrated 25 Dec (§9f) | Recovers the true drain (average of 3 worlds within 10 %); matches Epic's yearly risks, refused repairs and swap habits |
+| Fake fleet | Done, recalibrated 25 Dec (§9f), repeat offenders added (§9h) | Recovers the true drain (average of 3 worlds within 10 %); matches Epic's yearly risks, refused repairs, swap habits, repeat tampers and VX520 lifetime curve |
 | Climate / temperature | Done | No temperature effect detectable in the field data |
 | Humidity, solder, Li-ion, shocks | Done (light versions) | District rankings stable across published parameter sets; **not visible in Epic's fault mix** (§9.6) |
 | Bench experiment | January 2027 | Hardware received 19 Dec |
@@ -653,7 +653,8 @@ half of the dead VX520 cells are logged as "power" (§9e), and clients withdraw 
 These terminals also have the newest cells, so without a term for it *new* cells look risky and hide the
 wear-out. The frailty term improves Epic's score by −0.0014 (−0.0026, −0.0002); its learned variance is 0.62
 for VX520 on Epic and 0.03–0.07 in the fake worlds, where the truth is 0. Something about the terminal or its
-merchant (handling, location, a board fault never cured) causes repeated tampers. **The fake fleet lacks this.**
+merchant (handling, location, a board fault never cured) causes repeated tampers. **The fake fleet lacked this; added in §9h, which
+replaces the fake-fleet numbers in this section.**
 
 **Finding 4: on Epic the data-only models are still better.** Held-out training rows: physics against a
 constant rate −0.0012 (−0.0025, +0.0001), borderline (another choice of folds gave −0.0014 (−0.0027, −0.0002));
@@ -689,7 +690,68 @@ seed 1), so it is a lower bound on what can be won.
 includes terminals from both; the ceiling belongs to the fake world, not to Epic; X990 has under 100 training rows.
 
 **For the next steps:** give every model a constant monthly rate; judge Gate 2 also on a forecast of a later
-year; add repeat offenders to the fake fleet before the factorial.
+year; add repeat offenders to the fake fleet before the factorial (done, §9h).
+
+---
+
+## 9h. Repeat offenders: what they are, and adding them to the fake fleet (25 Dec 2026)
+
+Source: `src/pofp/sim/{config,fleet,world,calibrate}.py` (`repeat_tampers`), `tests/test_sim_repeats.py`,
+notebook 03 §2c, notebook 05. Thesis: *Results: patterns in the field data*, *Methods: evaluation design*.
+All Epic numbers are repaired jobs before 2023.
+
+**What Epic's records say (VX520):**
+1. **The trait follows the terminal, not the merchant.** Among terminals that came back, an earlier tamper
+   raises the odds that the next job is a tamper by 2.25 (1.84–2.82; 1,680 jobs) when the terminal spent more
+   than 30 days in the store in between, and by 1.63 (1.09–2.44; 601 jobs) when it did not. (Assumes that a
+   long stay in the store ends at a new merchant.)
+2. **It is specific to tampers.** Other faults per year after 0, 1, 2, 3 tampers: 0.23, 0.22, 0.36, 0.24.
+3. **Some tamper repairs don't hold.** The tamper rate after a tamper repair falls from 0.31 a year (first
+   90 days) to 0.18 (90–365 days) and 0.11 (second year). Unequal terminals alone fade far less in the fake world.
+   Together this points to the board or its tamper circuit rather than to handling. Not proven; ask Epic.
+
+**Added to the fake world:** each terminal has its own random-tamper rate (gamma, mean 1, variance 1.5 for
+VX520, 0.5 for VX675), and a share of random-tamper repairs doesn't hold (12 % / 4 %; tampers again after 3 months
+on average). X990: none, because Epic has only 7 repaired jobs with two or more tampers. The average random
+tamper rate went from 0.10 / 0.05 to 0.11 / 0.06 a year.
+
+**Check on three worlds not used for tuning (101–103, 40,000 terminals), VX520:**
+
+| | Epic | Fake fleet |
+|---|---|---|
+| Coin failure within a year | 6.0 % | 5.6–6.2 % |
+| ... with 0 earlier tampers | 5.1 % | 4.3–4.9 % |
+| ... with 1 | 8.8 % | 9.5–10.6 % |
+| ... with 2 | 15 % | 12–14 % |
+| ... with 3 or more | 20 % | 16–18 % (few rows) |
+| Tampers a year, 0–90 days after a tamper repair | 0.31 | 0.27–0.33 |
+| ... 90–365 days | 0.18 | 0.18–0.20 |
+| ... 365–730 days | 0.11 | 0.15–0.16 |
+| Cells still working at 2 / 3 / 4 years | 0.73 / 0.59 / 0.47 | 0.70–0.73 / 0.58–0.62 / 0.45–0.50 |
+
+The last row was not a tuning target of this step: it closes the lifetime-curve mismatch left in §9f.
+
+**The models now behave more as they do on Epic.** Held-out NLL minus the reference (five folds, about 12,700 rows a world):
+
+| | Epic | Fake before (§9g) | Fake now |
+|---|---|---|---|
+| Cox | −0.0033 | +0.0004 to +0.0014 | −0.0023 to −0.0035 |
+| Forest | −0.0034 | +0.0002 to +0.0008 | −0.0012 to −0.0040 |
+| Physics | +0.0002 | −0.0020 to −0.0021 | −0.0054 to −0.0066 |
+| C-index, Cox / forest | 0.60 / 0.62 | 0.52–0.54 / 0.54–0.56 | 0.60–0.62 / 0.60–0.62 |
+
+- Physics beats Cox in all three worlds (−0.0028 to −0.0031) and the forest clearly in two of three.
+- The physics model isn't told the hidden values; on the 75,000-terminal world it learned a VX520 variance of 1.7 (truth 1.5).
+- New ceiling (seeds 1–3): at least −0.091, −0.099, −0.102, C-index 0.87–0.88; replaces the §9g values.
+
+**Caveat: partly circular.** The physics model and the fake fleet now use the same formula (a gamma) for
+unequal terminals, which favours the physics model in the fake world. On Epic it still loses to Cox and the
+forest. A win on the fake fleet alone is therefore **not** evidence for H1; Epic's result must be reported
+next to it, and one factorial world with another form (for example a few very bad terminals) would test this.
+
+**Mismatches that remain:** after three or more tampers Epic's terminals tamper more often (0.53 a year) than
+the fake ones (0.21–0.45); VX675 yearly coin risk 8.0–10.2 % (Epic 7.5 %); X990 tamper share too high (0.34 vs 0.22);
+cells are swapped slightly too often at other repairs (0.25 vs 0.20).
 
 ---
 
@@ -721,8 +783,9 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
   listed on such a job only quoted, or fitted? Is Bat_V then the old cell? (§9e)
 - Are coin-cell swaps ever done without being recorded, for example when a low voltage is read? (§9e)
 - Causes of the X990 early failures (§4); coin-cell brand fitted (620 vs 540 mAh CR2450).
-- Why do some terminals tamper again and again (risk 5 % with none before, 23 % with three or more)? Same
-  merchant, rough handling, or a board fault? (§9g)
+- Why do some terminals tamper again and again (risk 5 % with none before, 23 % with three or more)? It follows
+  the terminal to its next merchant: is it a board or tamper-circuit fault? What is done at a tamper repair
+  besides the coin cell? (§9g, §9h)
 - Fleet size per model; costs, technician bases, visits per day (planner).
 
 **For Prof. Pitigala:** lab equipment for January (oven 25–55 °C, power supply, µA meter); the three geographies and uncertainty levels of the factorial.
@@ -747,6 +810,7 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 12. Repair status is unknown for 10 % of jobs (treated as repaired); clients withdraw worn terminals, so the terminals left in service are a selected group (§9e).
 13. Epic's records barely show wear-out in coin-labelled failures; the physics model's 20-year VX520 life is not a real cell life (§9g).
 14. Scores within one calendar year flatter models that copy its uneven months (§9g).
+15. The fake fleet and the physics model share the gamma form for repeat offenders, which favours the physics model there (§9h).
 
 ---
 
@@ -760,7 +824,7 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 | Experimental (bench) | §10 |
 | Results: coin-cell life | §4, §5, §6 |
 | Results: climate and mechanisms | §8, §9 |
-| Evaluation design (fake fleet) | §7, §9f |
+| Evaluation design (fake fleet) | §7, §9f, §9h |
 | Evaluation of predictions | §9b, §9c |
 | Results: data-only baselines | §9d, §9e |
 | Results: physics model, best possible score | §9g |

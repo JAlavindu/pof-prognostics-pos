@@ -115,6 +115,35 @@ def yearly_risk(snaps: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).T
 
 
+def repeat_tampers(records: pd.DataFrame, end="2023-01-01") -> pd.DataFrame:
+    """Per model: tampers per year after a repaired job, by how often the terminal had tampered
+    by then (this job included) and by the time since a tamper repair (results log 9h).
+    Each repaired job is followed to the terminal's next job or to `end`, at most two years."""
+    d = records[records["model_family"].isin(CELL_OF) & (records["in_date"] < pd.Timestamp(end))]
+    d = d.sort_values(["serial_hash", "in_date"], kind="stable")
+    d = d.assign(tamper=d["tamper"].fillna(False).astype(bool))
+    g = d.groupby("serial_hash")
+    days = (g["in_date"].shift(-1).fillna(pd.Timestamp(end)) - d["in_date"]).dt.days.clip(lower=1)
+    again = g["tamper"].shift(-1).eq(True)
+    so_far = g["tamper"].cumsum()
+    repaired = ~not_repaired(d)
+
+    def rate(m, start=0, stop=730):
+        years = (days[m].clip(start, stop) - start).sum() / 365.25
+        return (again[m] & (days[m] > start) & (days[m] <= stop)).sum() / years if years > 0 else np.nan
+
+    rows = {}
+    for fam in CELL_OF:
+        m = repaired & (d["model_family"] == fam)
+        t = m & d["tamper"]
+        rows[fam] = {"after 0 tampers": rate(m & (so_far == 0)), "after 1": rate(m & (so_far == 1)),
+                     "after 2": rate(m & (so_far == 2)), "after 3 or more": rate(m & (so_far >= 3)),
+                     "0-90 days after a tamper": rate(t, 0, 90), "90-365 days": rate(t, 90, 365),
+                     "365-730 days": rate(t, 365, 730), "tamper repairs": t.sum(),
+                     "with 2 or more": (m & (so_far >= 2)).sum()}
+    return pd.DataFrame(rows).T
+
+
 KM_AGES = (0.5, 1, 2, 3, 4, 5)
 
 

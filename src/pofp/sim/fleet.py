@@ -12,6 +12,7 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+from scipy.special import gammaincinv
 
 from pofp.climate.temperature import load_centres
 from pofp.physics import coincell as cc
@@ -120,6 +121,12 @@ def make_fleet(cfg: WorldConfig, rng, centres: pd.DataFrame | None = None) -> pd
         m = cells == cell
         soc_lock[m] = lockout_soc(cell, v_th[m], cfg.v_offset[cell])
 
+    # repeat offenders: each terminal's own tamper rate, relative to its model's average.
+    # Gamma with mean 1; it belongs to the terminal and stays with it at every merchant
+    c = np.array([cfg.model(f).tamper_unequal for f in fam])
+    some = np.maximum(c, 1e-9)
+    tamper_mult = np.where(c > 0, some * gammaincinv(1 / some, rng.random(n)), 1.0)
+
     o = np.argsort(install.to_numpy(), kind="stable")   # serial numbers follow install order
     return pd.DataFrame({
         "serial_hash": [f"SIM{i:06d}" for i in range(n)],
@@ -136,6 +143,7 @@ def make_fleet(cfg: WorldConfig, rng, centres: pd.DataFrame | None = None) -> pd
         "true_bad_batch": bad[o],
         "true_Vth_V": v_th[o],
         "true_soc_lockout": soc_lock[o],
+        "true_tamper_mult": tamper_mult[o],
     })
 
 
