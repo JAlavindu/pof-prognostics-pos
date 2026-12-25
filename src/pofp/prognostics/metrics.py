@@ -69,6 +69,13 @@ def reference_curves(train: pd.DataFrame, n: int) -> np.ndarray:
     return np.tile(km_curve(train["time_days"], train["event"] == EVENT_COIN), (n, 1))
 
 
+def constant_rate(S) -> np.ndarray:
+    """The same one-year risk, spread evenly over the year. Epic's failures come in uneven
+    months; a curve that copies last year's months is punished when next year's differ."""
+    H = -np.log(np.clip(np.asarray(S, float)[:, [-1]], EPS, 1))
+    return np.exp(-H * GRID / GRID[-1])
+
+
 # ---------- the four scores ----------
 
 def c_index(S, time, event) -> float:

@@ -45,7 +45,7 @@ section · caveats. Add it as soon as a result is in; tidy it later.
 | Climate / temperature | Done | No temperature effect detectable in the field data |
 | Humidity, solder, Li-ion, shocks | Done (light versions) | District rankings stable across published parameter sets; **not visible in Epic's fault mix** (§9.6) |
 | Bench experiment | January 2027 | Hardware received 19 Dec |
-| Prediction model | Steps 1–3 of 6 done (snapshots, scoring rules, data-only baselines) | Weak signal: Cox and forest beat the reference only slightly on Epic's data (§9d, §9e); Gate 2 on 18–24 Jan |
+| Prediction model | Steps 1–4 of 6 done (snapshots, scoring rules, data-only baselines, physics model) | Physics wins on the fake fleet; on Epic it is about level with a constant rate, and Cox and forest are better (§9g); Gate 2 on 18–24 Jan |
 | Rules, planner, factorial | Not started | |
 
 ---
@@ -613,6 +613,86 @@ Epic's answers to the questions in §11 can still change it.
 
 ---
 
+## 9g. The physics model per terminal, and how much there is to win (prognostics step 4, 25 Dec 2026)
+
+Source: `src/pofp/prognostics/physics_model.py`, `src/pofp/sim/ceiling.py`, `scripts/run_ceiling.py`,
+notebook 05 step 4. Eqs 2–5, 13, 18. Thesis: *Results: physics model*, *Evaluation*. "Difference" = NLL
+minus the comparison model's NLL; below 0 is better; 95 % intervals resample terminals.
+
+**The model.** Each cell has an unknown life. Its age, its last voltage (if the cell was left in) and the
+district temperature update the belief about that life (Bayes); a random hazard is added (eq 13) that
+differs between terminals and is updated from their earlier tampers (gamma–Poisson frailty). Five numbers
+per model family are learned, each held near a prior.
+
+**Finding 1: on the fake fleet the physics works.** Five-fold held-out scores on three worlds of about
+13,000 rows (one-off run, seeds 101–103; training options were not tuned on them):
+
+| World | Physics − reference | Cox − reference | Forest − reference |
+|---|---|---|---|
+| 101 | −0.0020 (−0.0037, −0.0004) | +0.0014 | +0.0002 |
+| 102 | −0.0021 (−0.0038, −0.0003) | +0.0014 | +0.0006 |
+| 103 | −0.0021 (−0.0039, −0.0004) | +0.0004 | +0.0008 |
+
+It is the only model that beats the reference in all three. On the larger notebook world (seed 1, 75,000
+terminals): −0.0059 (−0.0092, −0.0029) against the reference, −0.0040 (−0.0067, −0.0012) against Cox, level
+with the forest. Learned VX520 drains 7.2–9.2 µA (true 7.0 for a typical merchant, before night-unplug and
+leaky cells); VX675 4.5–5.3 (true 2.9), too high; X990 3.3–7.4 (true 4.5), poorly determined.
+
+**Finding 2: Epic's records show almost no wear-out.** VX520 median life comes out at 20 years (3.5 µA),
+against about 10 µA from the lifetime fit (§5). The two disagree because §5 is biased upwards (§6), over
+half of the dead VX520 cells are logged as "power" (§9e), and clients withdraw worn terminals. **Don't read
+20 years as a real cell life**: it says that cell age hardly predicts the next coin-labelled failure.
+
+**Finding 3: repeat offenders.** Epic's one-year risk rises with the number of earlier tampers (training rows):
+
+| Earlier tampers | 0 | 1 | 2 | 3 or more |
+|---|---|---|---|---|
+| Epic | 5.1 % | 8.6 % | 14.1 % (200 rows) | 22.9 % (68 rows) |
+| Fake fleet | 6.3 % | 6.6 % | 5.5 % | (5 rows) |
+
+These terminals also have the newest cells, so without a term for it *new* cells look risky and hide the
+wear-out. The frailty term improves Epic's score by −0.0014 (−0.0026, −0.0002); its learned variance is 0.62
+for VX520 on Epic and 0.03–0.07 in the fake worlds, where the truth is 0. Something about the terminal or its
+merchant (handling, location, a board fault never cured) causes repeated tampers. **The fake fleet lacks this.**
+
+**Finding 4: on Epic the data-only models are still better.** Held-out training rows: physics against a
+constant rate −0.0012 (−0.0025, +0.0001), borderline (another choice of folds gave −0.0014 (−0.0027, −0.0002));
+against Cox +0.0035 (+0.0008, +0.0061); against the forest +0.0036 (+0.0010, +0.0062). C-index 0.54 against
+0.60 and 0.62. H1 therefore depends on step 5: can a hybrid keep the physics and add what the data-only models see?
+
+**Finding 5: last year's calendar misleads.** Epic's failures come in uneven months (0.03 to 0.10 per year).
+The reference, Cox and the forest copy those months. Trained on what was known on 1 Jan 2022 and tested on 2022:
+
+| Model (against a constant rate) | Epic | same model, risk spread evenly |
+|---|---|---|
+| Reference | +0.0076 (+0.0038, +0.0117) | 0 |
+| Physics | +0.0001 (−0.0018, +0.0019) | (already even) |
+| Cox | +0.0061 (+0.0016, +0.0107) | −0.0019 (−0.0047, +0.0010) |
+| Forest | +0.0122 (+0.0066, +0.0183) | **−0.0033 (−0.0054, −0.0012)** |
+
+The order of the terminals carries over to a new year (C-index 0.60), the months don't. The scores in §9c–§9e
+use the same calendar year for training and testing, so they don't show this.
+
+**Finding 6: the ceiling is high.** A model that knew every hidden value of the fake world would score at
+least −0.061, −0.063 and −0.080 below the reference (seeds 1–3; C-index 0.75). The physics model reaches
+−0.002 to −0.006, a few per cent of that. Most of next year's coin failures are decided by the state of the
+cells today, but the records hardly show it: the last voltage is often a year old, is missing for the present
+cell, or was read on the new cell. A voltage reading taken *now* should be worth far more than a better model;
+not yet tested.
+
+**Correction made on the way.** The first version of the ceiling gave only −0.004 to −0.015. It was wrong:
+failures per terminal and month are too rare to estimate from about 100 replayed years without shrinkage. A
+unit test caught it. The new value still improves slowly with more years (−0.061 at 200, −0.066 at 400,
+seed 1), so it is a lower bound on what can be won.
+
+**Caveats:** the frailty term was added after seeing Epic's training rows, not the test rows; the 2022 forecast
+includes terminals from both; the ceiling belongs to the fake world, not to Epic; X990 has under 100 training rows.
+
+**For the next steps:** give every model a constant monthly rate; judge Gate 2 also on a forecast of a later
+year; add repeat offenders to the fake fleet before the factorial.
+
+---
+
 ## 10. Bench experiment
 
 Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
@@ -641,6 +721,8 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
   listed on such a job only quoted, or fitted? Is Bat_V then the old cell? (§9e)
 - Are coin-cell swaps ever done without being recorded, for example when a low voltage is read? (§9e)
 - Causes of the X990 early failures (§4); coin-cell brand fitted (620 vs 540 mAh CR2450).
+- Why do some terminals tamper again and again (risk 5 % with none before, 23 % with three or more)? Same
+  merchant, rough handling, or a board fault? (§9g)
 - Fleet size per model; costs, technician bases, visits per day (planner).
 
 **For Prof. Pitigala:** lab equipment for January (oven 25–55 °C, power supply, µA meter); the three geographies and uncertainty levels of the factorial.
@@ -663,6 +745,8 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 10. Fake fleet: one consistent explanation of Epic's records, not a unique one; known mismatches (§7, §9f).
 11. Climate mechanisms can't be validated on field data: little climate contrast, job shares instead of rates, fault names that don't map to mechanisms (§9.6). They rest on published laboratory data.
 12. Repair status is unknown for 10 % of jobs (treated as repaired); clients withdraw worn terminals, so the terminals left in service are a selected group (§9e).
+13. Epic's records barely show wear-out in coin-labelled failures; the physics model's 20-year VX520 life is not a real cell life (§9g).
+14. Scores within one calendar year flatter models that copy its uneven months (§9g).
 
 ---
 
@@ -679,5 +763,6 @@ Plan: `docs/Coin_Cell_Experiment_Plan.pdf`. Thesis: *Experimental* chapter.
 | Evaluation design (fake fleet) | §7, §9f |
 | Evaluation of predictions | §9b, §9c |
 | Results: data-only baselines | §9d, §9e |
+| Results: physics model, best possible score | §9g |
 | Hybrid model, rules, planner, factorial | *(to come: Jan–Apr 2027)* |
 | Limitations | §12 |

@@ -125,3 +125,11 @@ def test_integrated_brier_prefers_the_truth():
     rate, t, e = world()
     same = CURVES(np.full(len(rate), rate.mean()))
     assert me.integrated_brier(CURVES(rate), t, e) < me.integrated_brier(same, t, e)
+
+
+def test_constant_rate_keeps_the_yearly_risk():
+    S = np.exp(-np.outer([0.05, 0.3], (me.GRID / 365) ** 3))
+    flat = me.check_curves(me.constant_rate(S))
+    assert np.allclose(flat[:, -1], S[:, -1])
+    hazard = np.diff(-np.log(flat), axis=1) / np.diff(me.GRID)
+    assert np.allclose(hazard, hazard[:, :1])
