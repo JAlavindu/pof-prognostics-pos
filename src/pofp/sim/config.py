@@ -27,9 +27,14 @@ class ModelTruth:
     random_tamper_per_year: float   # tamper from shocks etc., not depletion (calibrated)
     defect_share: float = 0.0       # share of new cells that are leaky (hidden effect c)
     defect_drain_mult: float = 15.0 # a leaky cell drains this many times faster
-    tamper_swap_share: float = 1.0  # cell replaced at a random-tamper job (Epic: 73/88/81 %)
-    swap_share: float = 0.3         # cell replaced at a non-tamper job (Epic: 32/50/5 %)
+    tamper_swap_share: float = 1.0  # good cell replaced at a repaired random-tamper job
+    swap_share: float = 0.3         # good cell replaced at a repaired non-tamper job
     other_fault_per_year: float | None = None   # overrides WorldConfig.other_fault_per_year
+    refuse_tamper: float = 0.0      # client refuses the repair quote at a tamper job ...
+    refuse_other: float = 0.0       # ... and at any other job (refused = leaves the fleet)
+    refuse_worn_extra: float = 0.0  # a low cell makes a quote fail more often:
+                                    # p = 1 - (1 - p) * (1 - extra)
+    lockout_tamper_share: float = 1.0   # a dead cell is logged as tamper, otherwise as "power"
 
     @property
     def u_median(self) -> float:
@@ -37,19 +42,25 @@ class ModelTruth:
         return self.field_drain_uA / self.I0_uA
 
 
-# Calibrated 2026-12-14 against Epic's records (notebooks/03_fake_fleet.ipynb): the same
-# estimator on fake and real records gives Kaplan-Meier curves within 0.05 (VX520) and job
-# shares within a few points. I0 = 10 µA is the coincell.py placeholder until the bench.
+# Calibrated 2026-12-14, and again 2026-12-25 after refused quotes and voltage-based swaps were
+# added (docs/results_log.md 9f): the same measures on fake and real records, side by side in
+# notebooks/03_fake_fleet.ipynb. I0 = 10 µA is the coincell.py placeholder until the bench.
 DEFAULT_MODELS = {
     "VX520": ModelTruth(share=0.78, cell="CR2450", first_install="2012-01-01", I0_uA=10.0,
-                        field_drain_uA=6.0, random_tamper_per_year=0.10, defect_share=0.02,
-                        tamper_swap_share=0.73, swap_share=0.32),
+                        field_drain_uA=7.0, random_tamper_per_year=0.10, defect_share=0.04,
+                        tamper_swap_share=0.35, swap_share=0.09, other_fault_per_year=0.28,
+                        refuse_tamper=0.40, refuse_other=0.16, refuse_worn_extra=0.42,
+                        lockout_tamper_share=0.45),
     "VX675": ModelTruth(share=0.10, cell="CR2032", first_install="2014-01-01", I0_uA=10.0,
-                        field_drain_uA=3.6, random_tamper_per_year=0.05, defect_share=0.02,
-                        tamper_swap_share=0.88, swap_share=0.50),
+                        field_drain_uA=2.9, random_tamper_per_year=0.05, defect_share=0.02,
+                        tamper_swap_share=0.50, swap_share=0.30, other_fault_per_year=0.20,
+                        refuse_tamper=0.40, refuse_other=0.18, refuse_worn_extra=0.42,
+                        lockout_tamper_share=0.68),
     "X990": ModelTruth(share=0.12, cell="CR2430", first_install="2020-04-01", I0_uA=10.0,
-                       field_drain_uA=4.5, random_tamper_per_year=0.01, defect_share=0.40,
-                       tamper_swap_share=0.81, swap_share=0.05, other_fault_per_year=0.9),
+                       field_drain_uA=4.5, random_tamper_per_year=0.01, defect_share=0.25,
+                       tamper_swap_share=0.81, swap_share=0.01, other_fault_per_year=0.25,
+                       refuse_tamper=0.08, refuse_other=0.03, refuse_worn_extra=0.10,
+                       lockout_tamper_share=0.80),
 }
 
 # Non-coin faults: share of each flag among them (Epic jobs.parquet, all jobs, renormalised)
@@ -106,20 +117,28 @@ class WorldConfig:
     bad_batch_I0_mult: float = 1.5       #     ... with a higher backup current
 
     # other failures and service
-    other_fault_per_year: float = 0.40   # printer, keypad, ... (calibrated)
+    other_fault_per_year: float = 0.40   # printer, keypad, ...; the calibrated models set their own
     fault_mix: dict = field(default_factory=lambda: dict(DEFAULT_FAULT_MIX))
     storage_share: float = 0.5           # after a repair the terminal goes to stock ...
     storage_quick_share: float = 0.35    # ... some back out within two weeks ...
     storage_median_days: float = 450.0   # ... the rest for a lognormal time
     storage_sigma: float = 0.8           # (Epic storage_days quartiles 7 / 229 / 633 for VX520)
-    retire_per_year: float = 0.12        # leaves Epic's fleet silently (calibrated)
+    retire_per_year: float = 0.03        # leaves without a job (calibrated; most leave by refusal)
+
+    # habits of clients and technicians (results log 9e)
+    quoted_cell_share: float = 0.90      # a refused job lists a coin cell that was never fitted
+    swap_low_share: float = 0.97         # cell swapped at a repair when it reads <= swap_low_V,
+    swap_low_V: float = 2.90             # falling to the model's normal share at swap_ok_V
+    swap_ok_V: float = 3.0
+    worn_V: float = 2.95                 # "low" for the client's decision
 
     # measurement and record-keeping (hidden effect e)
-    meas_noise_V: float = 0.03
+    meas_noise_V: float = 0.05           # Epic's kept cells spread 0.05 V around 3.05 V
     typo_share: float = 0.003            # voltage typed wrong (uniform 0-4 V)
     voltage_recorded_share: float = 0.90
-    v_after_swap_share: float = 0.6      # Bat_V read on the NEW cell when the cell is replaced
-    fresh_cell_V: float = 3.25           # (Epic's tamper jobs read up to 3.3 V); sd 0.05
+    v_after_swap_share: float = 0.95     # Bat_V read on the NEW cell when the cell is replaced
+    fresh_cell_V: float = 3.19           # (Epic: median 3.20 V after a swap)
+    fresh_cell_sd_V: float = 0.08
     install_recorded_share: float = 0.50
     # share of jobs per year that reach the records: Epic's job counts fall sharply after
     # 2022 (VX520 5,755 in 2022 -> 402 in 2025); phase-out or a system change, to confirm
@@ -190,5 +209,5 @@ def ideal(seed: int = 0, **overrides) -> WorldConfig:
                 ksd0_per_year=0.0, Eb_J=27.3e3, v_after_swap_share=0.0,
                 cr2450_gp_share=0.0, Vth_mean_V=2.0, Vth_sd_V=0.0, night_unplug_share=0.0,
                 bad_batch_share=0.0, storage_share=0.0, retire_per_year=0.0, meas_noise_V=0.0,
-                typo_share=0.0, record_coverage={})
+                typo_share=0.0, record_coverage={}, swap_low_share=0.0)
     return replace(WorldConfig(), seed=seed, **(base | overrides))

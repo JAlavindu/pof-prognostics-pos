@@ -17,10 +17,12 @@ Label (competing risks, eq 13):
               was opened and serviced)
 
 Who is in a snapshot (the risk set): terminals with at least one job before t0 that
-had left the workshop by t0. Terminals never repaired before t0 are invisible in the
-job records, and taking them from later jobs would only add terminals BECAUSE they came
-back (survivor bias). Terminals retired before t0 cannot be removed and look like
-survivors; the fake fleet measures how much that matters.
+were repaired and had left the workshop by t0. If the client refused the quote (or the
+terminal was dismantled) it is not in the field: about 3 % of those ever come back, and
+counting them as survivors makes the fleet look healthier than it is. Terminals never
+repaired before t0 are invisible in the job records, and taking them from later jobs would
+only add terminals BECAUSE they came back (survivor bias). Terminals retired without a job
+cannot be removed and look like survivors; the fake fleet measures how much that matters.
 
 Works on Epic's jobs.parquet and on the fake fleet's records (same columns).
 """
@@ -29,6 +31,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from pofp.data.repair_status import not_repaired
 from pofp.prognostics.lifetimes import coin_failure
 
 EVENT_NONE, EVENT_COIN, EVENT_OTHER = 0, 1, 2
@@ -85,7 +88,8 @@ def snapshot(records: pd.DataFrame, t0, horizon_days: int = 365, definition: str
     x["last_was_coin_failure"] = last["_coin"].astype(bool)
 
     # date the cell in the terminal at t0 was fitted: the latest replacement we know of
-    replaced = past["coin_cell_replaced"].fillna(False).astype(bool)
+    # (a refused quote also lists a coin cell, but it was never fitted)
+    replaced = past["coin_cell_replaced"].fillna(False).astype(bool) & ~not_repaired(past)
     fit = pd.concat([past["in_date"].where(replaced).groupby(sid).max(),
                      g["prev_coin_replaced_date"].max()], axis=1).max(axis=1)
     x["cell_age_years"] = days_to_t0(fit) / 365.25
@@ -105,8 +109,10 @@ def snapshot(records: pd.DataFrame, t0, horizon_days: int = 365, definition: str
                           np.where(nxt["_coin"].eq(True), EVENT_COIN, EVENT_OTHER))
     x["horizon_days"] = (end - t0).days
 
-    # still in the workshop at t0 (released later): not in the field, so not at risk
-    in_field = last["released"].isna() | (last["released"] <= t0)
+    # not at risk: still in the workshop at t0, or sent away without a repair
+    in_field = (last["released"].isna() | (last["released"] <= t0)) & ~not_repaired(last)
+    if "status_date" in last.columns:
+        in_field &= last["status_date"].isna() | (last["status_date"] <= t0)
     out = x[in_field].reset_index()
     out.insert(1, "t0", t0)
     return out

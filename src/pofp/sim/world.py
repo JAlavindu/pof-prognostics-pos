@@ -6,7 +6,8 @@ Every week, for every installed terminal:
   2. coin-cell lockout when Q falls to the lockout charge (V < V_th, eq 4) -> tamper job;
      a lockout while the terminal sits in the store is found when it is next deployed;
   3. random tamper (shocks; the background hazard of eq 13), other faults and retirement,
-     each a constant weekly hazard;
+     each a constant weekly hazard. The client may refuse the repair quote: the terminal
+     leaves the fleet unrepaired. Repaired terminals with a low cell usually get a new one;
   4. planned visits chosen by a policy (service year only): the coin cell is replaced.
 After a repair the terminal goes to the store (unpowered: u = 1) for a lognormal time, then
 to a new merchant (new district, new u). Jobs are logged with hidden columns (true_*);
@@ -40,7 +41,7 @@ NaT = np.datetime64("NaT", "ns")
 # uniform and normal random numbers drawn for every terminal every week (fixed block)
 U_ROWS = ["tamper", "fault", "fault_type", "retire", "lag", "swap", "to_store", "brand", "defect",
           "night", "district", "v_recorded", "typo", "typo_value", "install_recorded",
-          "coverage", "quick", "quick_len", "v_after"]
+          "coverage", "quick", "quick_len", "v_after", "refuse", "as_tamper"]
 Z_ROWS = ["store_len", "u", "lat", "lon", "meas"]
 
 
@@ -74,6 +75,10 @@ class World:
         self.p_retire = 1 - np.exp(-cfg.retire_per_year * DT)
         self.tamper_swap = rate("tamper_swap_share")
         self.swap = rate("swap_share")
+        self.refuse = {"coin": rate("refuse_tamper"), "tamper": rate("refuse_tamper"),
+                       "fault": rate("refuse_other")}
+        self.refuse_worn = rate("refuse_worn_extra")
+        self.lockout_tamper = rate("lockout_tamper_share")
         self.fault_names = np.array(list(cfg.fault_mix))
         p = np.array(list(cfg.fault_mix.values()))
         self.fault_cum = np.cumsum(p / p.sum())
@@ -201,6 +206,7 @@ class World:
         # measured voltage before any replacement (hidden effect e: offset, noise, typos)
         v_true = self._voltage(idx)
         v = np.round(v_true + cfg.meas_noise_V * Z["meas"][idx], 2)
+        reading = v                                       # what the technician sees
         typo = U["typo"][idx] < cfg.typo_share
         v = np.where(typo, np.round(4 * U["typo_value"][idx], 2), v)
         v = np.where(U["v_recorded"][idx] < cfg.voltage_recorded_share, v, np.nan)
@@ -208,17 +214,35 @@ class World:
         flags = {f: np.zeros(k, bool) for f in FLAGS}
         if kind in ("coin", "coin_store", "tamper"):
             flags["tamper"][:] = True
+        if kind in ("coin", "coin_store"):                # some dead cells are logged as "no power"
+            flags["tamper"] = U["as_tamper"][idx] < self.lockout_tamper[idx]
+            flags["power"] = ~flags["tamper"]
         if kind == "fault":
             names = self.fault_names[np.minimum(np.searchsorted(self.fault_cum, U["fault_type"][idx]),
                                                 len(self.fault_names) - 1)]
             for f in np.unique(names):
                 flags[f] = names == f
+        # the client may refuse the quote, more often if the cell is worn: nothing is repaired
+        # and the terminal leaves the fleet. Epic's own terminals (store) and visits need no quote
+        if kind in self.refuse:
+            p = self.refuse[kind][idx]
+            worn = (reading <= cfg.worn_V) | (kind == "coin")
+            refused = U["refuse"][idx] < np.where(worn, 1 - (1 - p) * (1 - self.refuse_worn[idx]), p)
+        else:
+            refused = np.zeros(k, bool)
+        # a repaired terminal gets a new cell more often the lower the old one reads
         share = {"tamper": self.tamper_swap, "fault": self.swap}.get(kind)
-        replaced = np.ones(k, bool) if share is None else U["swap"][idx] < share[idx]
+        if share is None:
+            replaced = np.ones(k, bool)
+        else:
+            lowness = np.clip((cfg.swap_ok_V - reading) / (cfg.swap_ok_V - cfg.swap_low_V), 0, 1)
+            replaced = U["swap"][idx] < share[idx] + np.maximum(cfg.swap_low_share - share[idx], 0) * lowness
+        replaced &= ~refused
+        listed = np.where(refused, U["swap"][idx] < cfg.quoted_cell_share, replaced)
         # some technicians read Bat_V after fitting the new cell
         after = replaced & (U["v_after"][idx] < cfg.v_after_swap_share)
         v = np.where(after & ~np.isnan(v) & ~typo,
-                     np.round(cfg.fresh_cell_V + 0.05 * Z["meas"][idx], 2), v)
+                     np.round(cfg.fresh_cell_V + cfg.fresh_cell_sd_V * Z["meas"][idx], 2), v)
 
         fit = self.cell_fit_recorded[idx]
         first_seen = np.where(np.isnat(self.first_seen[idx]), in_date, self.first_seen[idx])
@@ -238,7 +262,7 @@ class World:
             "prev_repair_date": self.last_job[idx],
             "prev_repairs": self.n_jobs[idx],
             "coin_cell_v": v,
-            "coin_cell_replaced": replaced,
+            "coin_cell_replaced": listed,
             "storage_days": pd.Series(sd).where(sd >= 0).astype("Int64").to_numpy(),
             "district": self.centres["district"].to_numpy()[self.district[idx]],
             "province": prov[self.district[idx]],
@@ -250,7 +274,9 @@ class World:
             **flags,
             "exclude_climate": False,
             "is_internal": False,
-            "tamper_coin_x990": (kind in ("coin", "coin_store")) & (self.fam[idx] == "X990"),
+            "tamper_coin_x990": (kind in ("coin", "coin_store")) & flags["tamper"] & (self.fam[idx] == "X990"),
+            "repair_status": np.where(refused, "quote_refused", "done"),
+            "status_date": in_date,
             "true_cause": kind,
             "true_v": v_true,
             "true_soc": self.Q[idx] / self.Q0[idx],
@@ -276,7 +302,8 @@ class World:
             fit_dates = np.where(recorded[replaced], in_date[replaced], NaT)
             self.cell_fit_recorded[idx[replaced]] = fit_dates
         if kind in ("coin", "tamper", "fault"):              # repaired -> to the store, or back
-            go = idx[U["to_store"][idx] < cfg.storage_share]
+            self.active[idx[refused]] = False
+            go = idx[(U["to_store"][idx] < cfg.storage_share) & ~refused]
             if len(go):
                 length = cfg.storage_median_days * np.exp(cfg.storage_sigma * Z["store_len"][go])
                 quick = U["quick"][go] < cfg.storage_quick_share
@@ -378,6 +405,7 @@ def run_service_year(history: World, policy, weeks: int | None = None,
         "random_tamper": int(weekly["tamper"].sum()),
         "other_faults": int(weekly["fault"].sum()),
         "unplanned": int(unplanned.sum()),
+        "withdrawn": int((year["repair_status"] == "quote_refused").sum()),
         "visits": int(weekly["visit"].sum()),
         "cells_used": cells,
         "downtime_days": float(unplanned.sum() * cfg.response_days),

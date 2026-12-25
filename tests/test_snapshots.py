@@ -79,11 +79,14 @@ def test_no_leakage_scrambling_the_future_leaves_features_unchanged(fake_records
                                   scrambled[["serial_hash", *sn.FEATURES]])
 
 
-def test_only_terminals_seen_before_t0_are_at_risk(fake_records):
+def test_only_repaired_terminals_seen_before_t0_are_at_risk(fake_records):
     t0 = pd.Timestamp("2023-01-01")
     s = sn.snapshot(fake_records, t0)
-    seen = set(fake_records.loc[fake_records["in_date"] < t0, "serial_hash"])
-    assert set(s["serial_hash"]) == seen
+    past = fake_records[fake_records["in_date"] < t0]          # sorted by date
+    last = past.groupby("serial_hash").tail(1)
+    repaired = set(last.loc[last["repair_status"] == "done", "serial_hash"])
+    assert set(s["serial_hash"]) == repaired
+    assert len(repaired) < past["serial_hash"].nunique()       # some clients refused the repair
     assert s["serial_hash"].is_unique
 
 
@@ -100,3 +103,32 @@ def test_split_keeps_each_terminal_on_one_side(fake_records):
     assert not set(train["serial_hash"]) & set(test["serial_hash"])
     assert len(train) + len(test) == len(snaps)
     assert test["serial_hash"].nunique() == pytest.approx(0.2 * snaps["serial_hash"].nunique(), abs=1)
+
+
+def with_status(rows):
+    """Hand-made jobs plus how each one ended (to_records drops columns it doesn't know)."""
+    jobs = pd.DataFrame(rows)
+    out = to_records(jobs)                                # sorted by date, then serial
+    jobs = jobs.sort_values(["in_date", "serial_hash"], kind="stable").reset_index(drop=True)
+    return out.assign(repair_status=jobs["repair_status"], status_date=pd.to_datetime(jobs["status_date"]))
+
+
+def test_terminals_that_were_not_repaired_are_not_at_risk():
+    s = sn.snapshot(with_status([
+        job("A", "2021-05-01", repair_status="done", status_date="2021-05-03"),
+        job("B", "2021-05-01", repair_status="quote_refused", status_date="2021-05-03"),
+        job("C", "2021-05-01", repair_status=None, status_date=None),             # unknown: keep
+        job("D", "2021-12-30", repair_status="done", status_date="2022-01-09"),   # not ready at t0
+        job("E", "2020-05-01", repair_status="quote_refused", status_date="2020-05-03"),
+        job("E", "2021-05-01", repair_status="done", status_date="2021-05-03"),   # repaired later
+    ]), T0)
+    assert set(s["serial_hash"]) == {"A", "C", "E"}
+
+
+def test_a_quoted_cell_was_never_fitted():
+    s = sn.snapshot(with_status([
+        job("A", "2020-01-01", replaced=True, repair_status="done", status_date="2020-01-02"),
+        job("A", "2021-01-01", replaced=True, repair_status="quote_refused", status_date="2021-01-02"),
+        job("A", "2021-07-01", repair_status="done", status_date="2021-07-02"),
+    ]), T0).iloc[0]
+    assert s["cell_age_years"] == pytest.approx(2.0, abs=0.01)    # counted from 2020, not 2021

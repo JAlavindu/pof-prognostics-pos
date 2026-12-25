@@ -24,6 +24,7 @@ SCHEMA = {
     **{f: "boolean" for f in FLAGS},
     "tamper_code": "string", "exclude_climate": "bool", "is_internal": "bool",
     "tamper_coin_x990": "boolean",
+    "repair_status": "object", "status_date": "datetime64[ns]",
 }
 TRUTH_PREFIX = "true_"
 

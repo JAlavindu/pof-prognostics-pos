@@ -13,9 +13,12 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from pofp.data.repair_status import not_repaired
 from pofp.physics.coincell import MAH_PER_UA_YEAR
 from pofp.prognostics.competing import BackgroundPlusLogNormal
 from pofp.prognostics.lifetimes import cell_lifetimes
+from pofp.prognostics.metrics import km_curve
+from pofp.prognostics.snapshots import EVENT_COIN, EVENT_OTHER
 from pofp.sim.fleet import cell_capacity
 
 CELL_OF = {"VX520": "CR2450", "VX675": "CR2032", "X990": "CR2430"}
@@ -64,6 +67,52 @@ def lifetime_fits(records: pd.DataFrame, definition: str = "C", window_end=None)
                     "drain_uA": cell_capacity(cell) / (np.exp(f.mu_) * MAH_PER_UA_YEAR)}
         rows.append(row)
     return pd.DataFrame(rows).set_index("model")
+
+
+def habits(records: pd.DataFrame, end="2023-01-01") -> pd.DataFrame:
+    """Per model: how repairs end, what gets swapped, what Bat_V reads (results log 9e, 9f).
+    Only jobs before `end`, while Epic's records are complete."""
+    d = records[records["model_family"].isin(CELL_OF) & (records["in_date"] < pd.Timestamp(end))]
+    v = d["coin_cell_v"].astype(float)
+    known = v.notna()
+    refused, tamper = not_repaired(d), d["tamper"].fillna(False).astype(bool)
+    swapped = d["coin_cell_replaced"].fillna(False).astype(bool)
+    low, dead = (v <= 2.95).where(known), (v <= 2.5).where(known)
+    rows = {}
+    for fam in CELL_OF:
+        m = d["model_family"] == fam
+        share = lambda what, where: what[m & where].astype(float).mean()
+        rows[fam] = {
+            "quote refused, tamper job": share(refused, tamper),
+            "quote refused, other job": share(refused, ~tamper),
+            "low V, refused job": share(low, refused),
+            "low V, repaired, cell kept": share(low, ~refused & ~swapped),
+            "low V, repaired, cell swapped": share(low, ~refused & swapped),
+            "cell swapped, repaired tamper job": share(swapped, ~refused & tamper),
+            "cell swapped, repaired other job": share(swapped, ~refused & ~tamper),
+            "tamper share, repaired": share(tamper, ~refused),
+            "dead cell without tamper flag": 1 - share(tamper, dead == 1),
+            "jobs per terminal": m.sum() / d.loc[m, "serial_hash"].nunique(),
+        }
+    return pd.DataFrame(rows).T
+
+
+def yearly_risk(snaps: pd.DataFrame) -> pd.DataFrame:
+    """Per model: one-year risk of a coin-cell failure and of another job, from prediction
+    snapshots; and the coin risk after a low or normal reading with the cell left in."""
+    risk = lambda g, event: (1 - km_curve(g["time_days"], g["event"] == event)[-1]) if len(g) else np.nan
+    rows = {}
+    for fam in CELL_OF:
+        g = snaps[snaps["model_family"] == fam]
+        kept = g[~g["last_replaced"].astype(bool)]
+        low = kept[(kept["last_v"] > 2.0) & (kept["last_v"] <= 2.95)]
+        normal = kept[(kept["last_v"] > 2.95) & (kept["last_v"] <= 3.05)]
+        rows[fam] = {"coin failure in a year": risk(g, EVENT_COIN),
+                     "other job in a year": risk(g, EVENT_OTHER),
+                     "coin failure after low V, cell kept": risk(low, EVENT_COIN),
+                     "coin failure after 2.95-3.05 V, cell kept": risk(normal, EVENT_COIN),
+                     "rows": len(g), "rows with low V, cell kept": len(low)}
+    return pd.DataFrame(rows).T
 
 
 KM_AGES = (0.5, 1, 2, 3, 4, 5)
